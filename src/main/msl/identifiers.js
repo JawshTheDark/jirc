@@ -5,6 +5,25 @@
 
 function num(v) { const n = parseFloat(v); return isNaN(n) ? 0 : n; }
 function pad2(n) { return String(n).padStart(2, '0'); }
+function clampByte(v) { return Math.max(0, Math.min(255, parseInt(v, 10) || 0)); }
+
+// mIRC default 16-colour palette: index → canonical name, plus name/alias → index.
+const COLOR_BY_INDEX = ['white', 'black', 'blue', 'green', 'red', 'brown', 'purple',
+  'orange', 'yellow', 'light green', 'cyan', 'light cyan', 'light blue', 'pink', 'gray', 'light gray'];
+const COLOR_BY_NAME = {
+  white: 0, black: 1, blue: 2, navy: 2, green: 3, red: 4, brown: 5, maroon: 5,
+  purple: 6, orange: 7, olive: 7, yellow: 8, 'light green': 9, lightgreen: 9, lime: 9, ltgreen: 9,
+  cyan: 10, teal: 10, 'light cyan': 11, lightcyan: 11, aqua: 11, ltcyan: 11,
+  'light blue': 12, lightblue: 12, royal: 12, ltblue: 12, pink: 13, fuchsia: 13, magenta: 13,
+  gray: 14, grey: 14, 'dark gray': 14, darkgray: 14, dgray: 14,
+  'light gray': 15, 'light grey': 15, lightgray: 15, ltgray: 15, silver: 15,
+};
+function colorLookup(x) {
+  const s = String(x ?? '').trim();
+  if (/^\d+$/.test(s)) return COLOR_BY_INDEX[parseInt(s, 10) % 16] ?? '';
+  const i = COLOR_BY_NAME[s.toLowerCase()];
+  return i === undefined ? '' : String(i);
+}
 
 const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
@@ -96,6 +115,36 @@ const identifiers = {
 
   // ---- file paths & hostmasks ----
   nopath: (a) => String(a[0] ?? '').replace(/\\/g, '/').replace(/\/+$/, '').split('/').pop() || '',
+  // path portion (everything up to and including the final separator)
+  nofile: (a) => {
+    const s = String(a[0] ?? '').replace(/\\/g, '/');
+    const i = s.lastIndexOf('/');
+    return i === -1 ? '' : s.slice(0, i + 1);
+  },
+  // no 8.3 short names off Windows — return the path unchanged
+  shortfn: (a) => String(a[0] ?? ''),
+  longfn: (a) => String(a[0] ?? ''),
+  // quote handling: $qt wraps in quotes if it contains a space; $noqt strips surrounding quotes
+  qt: (a) => {
+    const s = String(a[0] ?? '');
+    if (/^".*"$/.test(s)) return s;
+    return /\s/.test(s) ? `"${s}"` : s;
+  },
+  noqt: (a) => String(a[0] ?? '').replace(/^"(.*)"$/, '$1'),
+
+  // ---- colours ----
+  // $rgb(r,g,b) → single packed value (r + g*256 + b*65536); $rgb(N) → "r g b"
+  rgb: (a) => {
+    if (a.length >= 3) {
+      const r = clampByte(a[0]), g = clampByte(a[1]), b = clampByte(a[2]);
+      return String(r + g * 256 + b * 65536);
+    }
+    const v = Math.max(0, parseInt(a[0], 10) || 0);
+    return `${v & 255} ${(v >> 8) & 255} ${(v >> 16) & 255}`;
+  },
+  // $color(name) → mIRC palette index for a standard colour name; $color(N) → the name
+  color: (a) => colorLookup(a[0]),
+  colour: (a) => colorLookup(a[0]),
   lof: (a, ctx) => String(ctx.engine.fileSize(a[0])),
   mask: (a) => {
     const m = String(a[0] ?? '').match(/^([^!]*)!?([^@]*)@?(.*)$/);
@@ -133,6 +182,19 @@ const identifiers = {
   readini: (a, ctx) => ctx.engine.readIni(a[0], a[1], a[2]),
   isfile: (a, ctx) => (ctx.engine.fileExists(a[0]) ? '$true' : '$false'),
   exists: (a, ctx) => (ctx.engine.fileExists(a[0]) ? '$true' : '$false'),
+  isdir: (a, ctx) => (ctx.engine.isDir(a[0]) ? '$true' : '$false'),
+  // $findfile/$finddir(dir, mask, N) → Nth match (N=0 → count), recursive
+  findfile: (a, ctx) => ctx.engine.findFile(a[0], a[1], a[2] ?? 1, false),
+  finddir: (a, ctx) => ctx.engine.findFile(a[0], a[1], a[2] ?? 1, true),
+  // $file(name) → name if it exists; $file(name).size/.ctime/.mtime/.attr for details
+  file: (a, ctx, prop) => (prop ? ctx.engine.fileInfo(a[0], prop)
+    : (ctx.engine.fileExists(a[0]) ? String(a[0]) : '')),
+  // $ini(file,N | file,section,N | file,section,item)
+  ini: (a, ctx) => ctx.engine.iniEnum(a[0], a[1], a[2]),
+  // $script(N) → Nth loaded script's filename (N=0/none → count)
+  script: (a, ctx) => ctx.engine.scriptName(a[0]),
+  // $input(...) — modal prompt not yet wired (needs renderer round-trip); resolve to empty
+  input: () => '',
 
   time: (a) => {
     const d = new Date();

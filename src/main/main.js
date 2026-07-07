@@ -504,6 +504,10 @@ function wireClient(netId, c) {
   c.on('raw-out', (l) => { if (/^(WHOIS|MODE|LIST)/i.test(l)) status(`>> ${l}`, 'raw'); });
 
   c.on('line', (m) => {
+    // fire `raw <numeric>:*:` script events on server numerics
+    if (/^\d+$/.test(m.command)) {
+      engine.dispatch('RAW', c, { numeric: m.command, text: m.params.join(' '), target: '' }, activeByNet.get(netId));
+    }
     if (/^\d+$/.test(m.command) && !['353', '332', '005'].includes(m.command) && !m.__consumed) {
       status(m.params.slice(1).join(' '), 'server');
     }

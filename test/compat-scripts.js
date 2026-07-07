@@ -18,13 +18,15 @@ const DIR = process.argv[2] || path.join(__dirname, 'test scripts');
 const KNOWN_IDENTS = new Set([
   ...Object.keys(identifiers),
   'iif', 'eval', 'true', 'false', 'null',
+  'v1', 'v2', // operands of the last if-comparison (handled in engine.evalToken)
 ]);
 const ENGINE_CMDS = new Set(['halt', 'haltdef', 'return', 'break', 'continue', 'echo', 'msg', 'say',
   'me', 'describe', 'notice', 'ctcp', 'join', 'part', 'nick', 'quit', 'mode', 'topic', 'kick',
   'invite', 'whois', 'away', 'raw', 'quote', 'noop', 'dialog', 'did', 'hmake', 'hadd', 'hdel',
   'hfree', 'hsave', 'hload', 'write', 'writeini', 'remove', 'mkdir', 'window', 'aline', 'iline',
   'rline', 'dline', 'cline', 'sline', 'clear', 'titlebar', 'set', 'var', 'inc', 'dec', 'unset',
-  'goto', 'timer', 'server', 'ignore', 'dcc', 'rename', 'copy', 'if', 'elseif', 'else', 'while']);
+  'goto', 'timer', 'server', 'ignore', 'dcc', 'rename', 'copy', 'if', 'elseif', 'else', 'while',
+  'tokenize']);
 const SWALLOWED = new Set(['bline', 'renwin', 'closemsg', 'linesep', 'drawtext', 'cleartext',
   'auser', 'ruser', 'guser', 'disable', 'enable', 'notify', 'unnotify', 'ame', 'amsg', 'ignore',
   'unignore', 'filter', 'loadbuf', 'savebuf', 'flushini', 'remini', 'saveini', 'dcc', 'fsend',
@@ -83,6 +85,7 @@ let totalErrors = 0;
 const globalUnknownIdents = {};
 const globalUnknownCmds = {};
 const globalSwallowed = {};
+let fullySupported = 0; // files with 0 parse errors + 0 unknown idents + 0 unknown cmds
 
 for (const file of files) {
   const rel = path.relative(DIR, file);
@@ -114,6 +117,7 @@ for (const file of files) {
 
   const parseErrs = parsed.errors.length;
   totalErrors += parseErrs;
+  if (parseErrs === 0 && unknownIdents.length === 0 && unknownCmds.length === 0) fullySupported++;
   const mark = parseErrs ? '⚠' : '✓';
   console.log(`${mark} ${rel}`);
   console.log(`    parsed: ${parsed.aliases.size} aliases · ${parsed.events.length} events · ${parsed.menus.length} menus · ${parsed.dialogs.size} dialogs`);
@@ -132,6 +136,8 @@ const top = (obj, n) => Object.entries(obj).sort((a, b) => b[1] - a[1]).slice(0,
 console.log('=== summary ===');
 console.log(`Files scanned:  ${files.length}`);
 console.log(`Total parse errors: ${totalErrors}`);
+const covPct = files.length ? (100 * fullySupported / files.length).toFixed(1) : '0';
+console.log(`Functional coverage: ${fullySupported}/${files.length} files (${covPct}%) use only implemented surface`);
 console.log(`\nMost-used UNSUPPORTED identifiers (candidates to implement):`);
 for (const [n, c] of top(globalUnknownIdents, 20)) console.log(`  $${n}  ×${c}`);
 console.log(`\nMost-used UNSUPPORTED commands:`);

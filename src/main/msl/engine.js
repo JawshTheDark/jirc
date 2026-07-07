@@ -369,6 +369,102 @@ class MslEngine {
     return s[item] ?? '';
   }
 
+  /**
+   * $ini enumeration.
+   *   $ini(file, N)            → name of the Nth [section]   (N=0 → section count)
+   *   $ini(file, section, N)   → name of the Nth item        (N=0 → item count)
+   *   $ini(file, section, item)→ N of that item, else 0
+   */
+  iniEnum(file, section, item) {
+    const p = this._resolveFile(file);
+    if (!p) return '';
+    const secs = this._parseIni(p);
+    // two-arg form: enumerate sections
+    if (item === undefined || item === '') {
+      const names = Object.keys(secs);
+      if (/^\d+$/.test(String(section).trim())) {
+        const n = parseInt(section, 10);
+        return n === 0 ? String(names.length) : (names[n - 1] ?? '');
+      }
+      return '';
+    }
+    // three-arg form: enumerate items within a section
+    const s = secs[section];
+    if (!s) return '';
+    const keys = Object.keys(s);
+    if (/^\d+$/.test(String(item).trim())) {
+      const n = parseInt(item, 10);
+      return n === 0 ? String(keys.length) : (keys[n - 1] ?? '');
+    }
+    const idx = keys.indexOf(String(item));
+    return String(idx === -1 ? 0 : idx + 1);
+  }
+
+  isDir(p) {
+    const rp = this._resolveFile(p);
+    try { return !!rp && fs.statSync(rp).isDirectory(); } catch (_) { return false; }
+  }
+
+  /** $file(name).prop — size (default) / ctime / mtime / attr / shortfn */
+  fileInfo(name, prop) {
+    const p = this._resolveFile(name);
+    if (!p) return '';
+    let st;
+    try { st = fs.statSync(p); } catch (_) { return ''; }
+    switch ((prop || '').toLowerCase()) {
+      case '': case 'size': return String(st.size);
+      case 'ctime': return String(Math.floor(st.ctimeMs / 1000));
+      case 'mtime': return String(Math.floor(st.mtimeMs / 1000));
+      case 'shortfn': case 'longfn': return p;   // no 8.3 names off Windows
+      case 'attr': {                              // best-effort mIRC-style attr letters
+        let s = '';
+        if (st.isDirectory()) s += 'd';
+        try { fs.accessSync(p, fs.constants.W_OK); } catch (_) { s += 'r'; }
+        return s;
+      }
+      default: return '';
+    }
+  }
+
+  /**
+   * $findfile/$finddir(dir, mask, N) → Nth match's full path (N=0 → count).
+   * Recurses into subdirectories, matching the wildcard mask on the base name.
+   */
+  findFile(dir, mask, n, wantDir) {
+    const base = this._resolveFile(dir);
+    if (!base) return '';
+    const rx = wildToRegex(mask || '*');
+    const hits = [];
+    const MAX = 20000; // guard against pathological trees
+    const walk = (d) => {
+      if (hits.length >= MAX) return;
+      let entries;
+      try { entries = fs.readdirSync(d, { withFileTypes: true }); } catch (_) { return; }
+      for (const e of entries) {
+        const full = path.join(d, e.name);
+        if (e.isDirectory()) {
+          if (wantDir && rx.test(e.name)) hits.push(full);
+          walk(full);
+        } else if (!wantDir && rx.test(e.name)) {
+          hits.push(full);
+        }
+        if (hits.length >= MAX) return;
+      }
+    };
+    walk(base);
+    const idx = parseInt(n, 10);
+    if (idx === 0) return String(hits.length);
+    return hits[idx - 1] ?? '';
+  }
+
+  /** $script(N) → Nth loaded script's filename · $script(0) → count · no arg → count */
+  scriptName(n) {
+    const names = [...this.scripts.keys()];
+    const idx = parseInt(n, 10);
+    if (isNaN(idx) || idx === 0) return String(names.length);
+    return names[idx - 1] ?? '';
+  }
+
   _writeIni(file, section, item, value) {
     const p = this._resolveFile(file);
     if (!p) return;
@@ -542,6 +638,10 @@ class MslEngine {
       const end = m[3] ? parseInt(m[3], 10) : p.length;
       return p.slice(start - 1, end).join(' ');
     }
+
+    // $v1 / $v2 — operands of the last if-comparison
+    if (body === 'v1') return ctx.v1 ?? '';
+    if (body === 'v2') return ctx.v2 ?? '';
 
     // name(args).prop
     m = body.match(/^([A-Za-z_][\w]*)(\((.*)\))?(\.([\w]+))?$/s);
@@ -723,6 +823,7 @@ class MslEngine {
     } else {
       const left = this.evalText(toks.slice(0, opIdx).join(' '), ctx);
       const right = this.evalText(toks.slice(opIdx + 1).join(' '), ctx);
+      ctx.v1 = left; ctx.v2 = right; // $v1/$v2 = operands of the last if-comparison
       result = this._compare(left, op, right, ctx);
     }
     return negate ? !result : result;
@@ -933,6 +1034,22 @@ class MslEngine {
       case 'return': ctx.returnValue = rest; return { type: 'return', value: rest };
       case 'break': return { type: 'break' };
       case 'continue': return { type: 'continue' };
+
+      case 'tokenize': {
+        // /tokenize <asciicode[,code...]> <text> — split text into $1-$N on those char(s)
+        const codes = (toks[0] || '').split(',').map((n) => parseInt(n, 10)).filter((n) => !isNaN(n));
+        const textPart = toks.slice(1).join(' ');
+        let parts;
+        if (!codes.length || !textPart.length) {
+          parts = textPart.length ? [textPart] : [];
+        } else {
+          const cls = codes.map((n) => String.fromCharCode(n).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+          parts = textPart.split(new RegExp(cls.join('|')));
+        }
+        ctx.params = parts;
+        ctx.paramsText = parts.join(' ');
+        return SIG_NONE;
+      }
 
       case 'echo': {
         const { target, text } = parseEcho(toks, ctx);
@@ -1417,6 +1534,10 @@ class MslEngine {
     for (const script of this.scripts.values()) {
       for (const h of script.events) {
         if (h.event !== eventName) continue;
+        // raw events also gate on the numeric (`raw 352,353:*:` etc.)
+        if (eventName === 'RAW' && h.rawNumeric && h.rawNumeric !== '*') {
+          if (!h.rawNumeric.split(',').some((n) => n.trim() === String(data.numeric))) continue;
+        }
         if (!this._targetMatches(h.target, data, eventName)) continue;
         if (h.matchtext !== null && h.matchtext !== undefined) {
           const subject = data.text ?? '';
@@ -1462,12 +1583,15 @@ function extractCond(head) {
   return head.slice(open + 1);
 }
 
-function wildMatch(pattern, str) {
-  const re = new RegExp('^' + String(pattern)
+function wildToRegex(pattern) {
+  return new RegExp('^' + String(pattern)
     .replace(/[.+^${}()|[\]\\]/g, '\\$&')
     .replace(/\*/g, '.*')
     .replace(/\?/g, '.') + '$', 'i');
-  return re.test(String(str));
+}
+
+function wildMatch(pattern, str) {
+  return wildToRegex(pattern).test(String(str));
 }
 
 function matchtextMatches(matchtext, subject, isRegex) {

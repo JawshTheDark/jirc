@@ -117,16 +117,21 @@ function parseScript(src, fileName) {
       wrapped = /:$/.test(before)
         || /^alias(\s+-l)?\s+[^\s{]+$/i.test(before)
         || /^menu\s+\S[^{]*$/i.test(before)
-        || /^dialog\s+\S[^{]*$/i.test(before);
+        || /^dialog\s+[^\s{-]\S*$/i.test(before); // table def is `dialog name` (no flags; `/dialog -x` is a command)
     }
 
     let header, body = null;
     if (braceStart !== -1 && wrapped) {
       header = src.slice(i, braceStart).trim();
-      let depth = 1; let j = braceStart + 1;
+      let depth = 1; let j = braceStart + 1; let inQuote = false;
       while (j < n && depth > 0) {
-        if (src[j] === '{') depth++;
-        else if (src[j] === '}') depth--;
+        const ch = src[j];
+        if (ch === '\n') inQuote = false;          // quotes don't span lines in mSL
+        else if (ch === '"') inQuote = !inQuote;
+        else if (!inQuote) {                        // ignore braces inside "captions with }{"
+          if (ch === '{') depth++;
+          else if (ch === '}') depth--;
+        }
         j++;
       }
       body = src.slice(braceStart + 1, j - 1);
@@ -143,8 +148,10 @@ function parseScript(src, fileName) {
     if (!header) continue;
 
     const aliasMatch = header.match(/^alias\s+(-l\s+)?([^\s]+)\s*(.*)$/i);
-    const onMatch = header.match(/^on\s+([^:]+):([^:]+):(.*)$/i);
-    const ctcpMatch = header.match(/^ctcp\s+([^:]+):([^:]+):(.*)$/i);
+    const onMatch = header.match(/^on\s+([^:]*):([^:]+):(.*)$/i);   // level may be empty (`on :dialog:` → treat as *)
+    const ctcpMatch = header.match(/^ctcp\s+([^:]*):([^:]+):(.*)$/i);
+    // raw <numerics>:<matchtext>:{ } — server numeric events (e.g. `raw 352:*:`)
+    const rawMatch = header.match(/^raw\s+([^:]+):(.*)$/i);
 
     if (aliasMatch) {
       const name = aliasMatch[2].replace(/^\//, '').toLowerCase(); // `alias /foo` ≡ `alias foo`
@@ -153,7 +160,7 @@ function parseScript(src, fileName) {
       aliases.set(name, { name, block, local: !!aliasMatch[1], file: fileName });
     } else if (onMatch || ctcpMatch) {
       const m = onMatch || ctcpMatch;
-      const level = m[1].trim();
+      const level = m[1].trim() || '*';
       const eventName = onMatch ? m[2].trim().toUpperCase() : 'CTCP';
       let rest = m[3];
       let matchtext = null, target = null, inlineCmds = null;
@@ -195,19 +202,30 @@ function parseScript(src, fileName) {
 
       const block = body !== null ? parseBlock(body) : parseBlock((inlineCmds || '').trim());
       events.push({ level, isRegex: level.includes('$'), event: eventName, matchtext, target: target || '*', dlgEvent, dlgId, block, file: fileName });
+    } else if (rawMatch) {
+      const numerics = rawMatch[1].trim();          // e.g. "352" or "352,353" or "*"
+      const parts = splitEventFields(rawMatch[2]);
+      const matchtext = parts[0] ?? '*';
+      const inlineCmds = parts.slice(1).join(':');
+      const block = body !== null ? parseBlock(body) : parseBlock((inlineCmds || '').trim());
+      events.push({ level: '*', event: 'RAW', matchtext, target: '*', rawNumeric: numerics, block, file: fileName });
     } else if (/^menu\s/i.test(header)) {
       const name = header.replace(/^menu\s+/i, '').trim().toLowerCase();
       menus.push({ name, nodes: body !== null ? parseMenu(body) : [] });
     } else if (/^dialog\s/i.test(header)) {
-      const dm = header.match(/^dialog\s+(?:-\w+\s+)?(\S+)/i);
+      const dm = header.match(/^dialog\s+([^\s{-]\S*)$/i); // table def: single name, no flags
       if (dm && body !== null) {
         const dlg = parseDialogTable(dm[1], body, fileName, errors);
         dialogs.set(dlg.name.toLowerCase(), dlg);
+      } else if (/^dialog\s+-/i.test(header)) {
+        // `/dialog -flags name` is a runtime command, not a table definition — ignore at parse time
       } else {
         errors.push(`(${fileName}) bad dialog definition: ${header}`);
       }
     } else if (body !== null) {
-      errors.push(`(${fileName}) unrecognized block: ${header}`);
+      // A `.item: { }` at top level is a stray popup fragment (popups files loaded as remotes) —
+      // no valid remote header starts with `.`, so skip it silently rather than erroring.
+      if (!header.startsWith('.')) errors.push(`(${fileName}) unrecognized block: ${header}`);
     }
     // bare lines outside blocks are ignored
   }
@@ -230,8 +248,10 @@ function parseScript(src, fileName) {
 //   tab "caption", id [, x y w h]              controls join a tab via "tab N" style
 // }
 
-const DLG_CAPTIONED = ['text', 'edit', 'button', 'check', 'radio', 'box', 'tab', 'link'];
+const DLG_CAPTIONED = ['text', 'edit', 'button', 'check', 'radio', 'box', 'tab', 'link', 'scroll'];
 const DLG_PLAIN = ['list', 'combo'];
+// dialog menu-bar directives: `menu "File", 10` / `item "Open", 11, 10` — accepted, not rendered
+const DLG_MENUBAR = ['menu', 'item'];
 
 function parseDialogTable(name, body, fileName, errors) {
   const dlg = { name, title: name, x: -1, y: -1, w: 200, h: 120, option: 'dbu', elements: [], file: fileName };
@@ -251,18 +271,27 @@ function parseDialogTable(name, body, fileName, errors) {
       continue;
     }
     if (kw === 'option') { dlg.option = rest.toLowerCase(); continue; }
-    if (kw === 'icon' || kw === 'menu') continue; // accepted, not rendered
+    if (kw === 'icon' || DLG_MENUBAR.includes(kw)) continue; // accepted, not rendered
 
     const captioned = DLG_CAPTIONED.includes(kw);
     if (!captioned && !DLG_PLAIN.includes(kw)) {
-      errors.push(`(${fileName}) dialog ${name}: unknown element: ${line}`);
-      continue;
+      continue; // mIRC silently ignores non-element lines in dialog tables (stray labels, dividers)
     }
 
     const fields = splitCommaQuoted(rest);
     const el = { type: kw, text: '', id: 0, x: 0, y: 0, w: 0, h: 0, styles: [] };
     let fi = 0;
-    if (captioned) el.text = unquote(fields[fi++] ?? '');
+    if (captioned) {
+      const cf = fields[fi++] ?? '';
+      // caption may have the id jammed on with the comma omitted: `tab "Styles" 22` / `tab "x"105`
+      const qm = cf.match(/^\s*"([^"]*)"\s*(\S.*)?$/);
+      if (qm) {
+        el.text = qm[1];
+        if (qm[2]) fields.splice(fi, 0, qm[2].trim()); // recover the trailing id as its own field
+      } else {
+        el.text = unquote(cf);
+      }
+    }
     el.id = parseInt(fields[fi++], 10);
     if (isNaN(el.id)) {
       errors.push(`(${fileName}) dialog ${name}: missing id: ${line}`);

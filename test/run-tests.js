@@ -437,6 +437,102 @@ setTimeout(() => {
   engine.runCommand(fakeClient, null, '/clear @W');
   check('/clear empties window', engine.evalText('$line(@W,0)', c2) === '0');
 
+  // ---- /tokenize sets $1-$N ----
+  const tkCtx = engine.makeCtx(fakeClient, {}, '');
+  engine.execCommand('/tokenize 32 alpha beta gamma', tkCtx);
+  check('/tokenize 32 (space) fills $N', engine.evalText('$1', tkCtx) === 'alpha'
+    && engine.evalText('$2', tkCtx) === 'beta' && engine.evalText('$0', tkCtx) === '3'
+    && engine.evalText('$2-', tkCtx) === 'beta gamma');
+  engine.execCommand('/tokenize 44 one,two,three', tkCtx);
+  check('/tokenize 44 (comma) fills $N', engine.evalText('$1', tkCtx) === 'one'
+    && engine.evalText('$3', tkCtx) === 'three' && engine.evalText('$0', tkCtx) === '3');
+
+  // ---- $v1 / $v2 = operands of last if-comparison ----
+  engine.loadScript('vtest.mrc',
+    'alias -l vt {\n  if ( $1 > 3 ) { echo -a big $v1 gt $v2 }\n  if ( abc isin $2 ) { echo -a in $v1 of $v2 }\n}');
+  echoed.length = 0;
+  engine.runCommand(fakeClient, '#linux', '/vt 5 xabcy');
+  check('$v1/$v2 numeric compare', echoed.some((l) => l === '[#linux] big 5 gt 3'));
+  check('$v1/$v2 isin compare', echoed.some((l) => l === '[#linux] in abc of xabcy'));
+  engine.unloadScript('vtest.mrc');
+
+  // ---- raw (server-numeric) events ----
+  const rawRes = engine.loadScript('raw.mrc',
+    'raw 352:*:{ echo -a WHO $2 nick $6 }\nraw 001,002:*:{ echo -a connected }');
+  check('raw events parse cleanly', rawRes.errors.length === 0 && rawRes.events === 2);
+  echoed.length = 0;
+  engine.dispatch('RAW', fakeClient, { numeric: '352', text: 'me #linux user host serv Jawsh H :0 real' }, '#linux');
+  check('raw 352 fires with $N tokens', echoed.some((l) => l === '[#linux] WHO #linux nick Jawsh'));  // $6 = nick in WHO reply
+  echoed.length = 0;
+  engine.dispatch('RAW', fakeClient, { numeric: '315', text: 'me #linux :End of WHO' }, '#linux');
+  check('raw numeric gate blocks non-matching', echoed.length === 0);
+  echoed.length = 0;
+  engine.dispatch('RAW', fakeClient, { numeric: '002', text: 'me :your host is' }, '#linux');
+  check('raw multi-numeric list matches', echoed.some((l) => l === '[#linux] connected'));
+  engine.unloadScript('raw.mrc');
+
+  // ---- dialog scroll + menu-bar directives ----
+  const { parseScript } = require('../src/main/msl/script-parser');
+  const dr = parseScript(
+    'dialog dtest {\n  scroll "", 5, 10 10 100 8\n  menu "File", 20\n  item "Open", 21, 20\n'
+    + '  tab "Styles" 22, 0 0 50 8\n  text "Hi", 1, 10 30 100 8\n}', 'dtest.mrc');
+  check('dialog scroll/menu/item parse cleanly', dr.errors.length === 0);
+  const dtEls = dr.dialogs.get('dtest').elements.map((e) => e.type);
+  check('dialog scroll kept, menu/item dropped', dtEls.join(',') === 'scroll,tab,text');
+  check('tab space-separated id recovered', dr.dialogs.get('dtest').elements.find((e) => e.type === 'tab').id === 22);
+
+  // literal braces inside a quoted caption must not close the dialog block early
+  const brace = parseScript(
+    'dialog btest {\n  text "unload C}{$ version?", 1, 0 0 100 8\n  button "Yes", 2, 0 10 40 12, ok\n}', 'b.mrc');
+  check('brace-in-caption does not truncate block', brace.errors.length === 0
+    && brace.dialogs.get('btest').elements.length === 2
+    && brace.dialogs.get('btest').elements[0].text === 'unload C}{$ version?');
+
+  // stray label / non-element line inside a dialog is ignored (not an error)
+  const stray = parseScript('dialog stest {\n  \'A-B\n  text "hi", 1, 0 0 40 8\n}', 's.mrc');
+  check('stray dialog label ignored', stray.errors.length === 0
+    && stray.dialogs.get('stest').elements.length === 1);
+
+  // empty on-event level (`on :JOIN:`) is tolerated and treated as *
+  const lvl = engine.loadScript('lvl.mrc', 'on :JOIN:#:{ echo -a joined }');
+  check('empty on-level parses as event', lvl.errors.length === 0 && lvl.events === 1);
+  echoed.length = 0;
+  engine.dispatch('JOIN', fakeClient, { nick: 'z', chan: '#linux', target: '#linux' }, '#linux');
+  check('empty-level event still fires', echoed.some((l) => l === '[#linux] joined'));
+  engine.unloadScript('lvl.mrc');
+
+  // ---- Phase C1: utility identifiers ----
+  const cc = engine.makeCtx(fakeClient, {}, '');
+  const V = (e) => engine.evalText(e, cc);
+  // colours
+  check('$rgb(r,g,b) packs', V('$rgb(255,128,0)') === '33023');
+  check('$rgb(N) unpacks', V('$rgb(33023)') === '255 128 0');
+  check('$color(name)->index', V('$color(red)') === '4' && V('$colour(blue)') === '2');
+  check('$color(N)->name', V('$color(4)') === 'red');
+  // quoting + path parts
+  check('$qt adds quotes only w/ space', V('$qt(a b)') === '"a b"' && V('$qt(ab)') === 'ab');
+  check('$noqt strips quotes', V('$noqt("a b")') === 'a b');
+  check('$nofile returns path part', V('$nofile(/x/y/z.txt)') === '/x/y/');
+  check('$shortfn/$longfn identity', V('$shortfn(/a/b)') === '/a/b' && V('$longfn(/a/b)') === '/a/b');
+  // filesystem (fixtures under the engine data dir `tmp`)
+  fs.mkdirSync(path.join(tmp, 'c1sub'), { recursive: true });
+  fs.writeFileSync(path.join(tmp, 'c1a.txt'), 'hello');
+  fs.writeFileSync(path.join(tmp, 'c1sub', 'c1b.txt'), 'world!');
+  fs.writeFileSync(path.join(tmp, 'c1.ini'), '[Main]\nnick=Jawsh\nport=6667\n[Extra]\nx=1\n');
+  check('$isdir true/false', V('$isdir(c1sub)') === '$true' && V('$isdir(c1a.txt)') === '$false');
+  check('$findfile recursive count', V(`$findfile(${tmp},c1*.txt,0)`) === '2');
+  check('$findfile Nth match', V(`$findfile(${tmp},c1a.txt,1)`).endsWith('c1a.txt'));
+  check('$finddir count', V(`$finddir(${tmp},c1sub,0)`) === '1');
+  check('$file(name).size', V('$file(c1a.txt).size') === '5');
+  check('$file existence', V('$file(c1a.txt)') === 'c1a.txt' && V('$file(nope.xyz)') === '');
+  // ini enumeration
+  check('$ini section count/name', V('$ini(c1.ini,0)') === '2' && V('$ini(c1.ini,1)') === 'Main');
+  check('$ini item count/name', V('$ini(c1.ini,Main,0)') === '2' && V('$ini(c1.ini,Main,1)') === 'nick');
+  check('$ini item lookup N', V('$ini(c1.ini,Main,port)') === '2');
+  // $script + $input stub
+  check('$script count + Nth', /^\d+$/.test(V('$script(0)')) && V('$script(0)') !== '0');
+  check('$input stub resolves empty', V('$input(prompt me)') === '');
+
   if (errors.length) console.log('\nScript errors:', errors);
   console.log(`\n${pass} passed, ${fail} failed`);
   process.exit(fail ? 1 : 0);
