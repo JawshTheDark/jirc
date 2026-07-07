@@ -155,27 +155,33 @@ missing `$rgb` no longer poisons an otherwise-working script.
 all dropped off the ranking. **Functional coverage is now instrumented** in
 `test/compat-scripts.js` and reads **18.2 % (244/1342)** post-C1.
 
-## Phase C2 — Custom sockets  *(the single biggest unlock)*
+## Phase C2 — Custom sockets ✅ *(done)*
 
 Runs the whole class of socket bots: RSS/HTTP fetchers, API clients, port tools, custom
-protocols. `$sock` alone appears ×1918.
+protocols. `$sock` appeared ×1918.
 
-- Commands: `/sockopen [-e] name host port`, `/sockwrite [-n]`, `/sockclose`,
-  `/socklisten port`, `/sockaccept`, `/sockpause`, `/sockmark`, `/sockrename`
-- Identifiers: `$sock(name/wild/N).ip/.port/.status/.mark/.sq/.rq`, `$sockname`, `$sockerr`
-- Events: `on *:SOCKOPEN/SOCKREAD/SOCKWRITE/SOCKLISTEN/SOCKCLOSE:` — dispatched from main
-  into the engine exactly like the `raw`/`line` wiring added this session
-  (`engine.dispatch('SOCKREAD', …)` keyed by `$sockname`)
-- `/sockread` **line-mode first** (`%var` fill on `$crlf`) — the 90 % case; binary mode
-  arrives with C3
+- ✅ Commands: `/sockopen [-e] name host port`, `/sockwrite [-n]`, `/sockread` (line mode),
+  `/sockclose` (wildcard), `/socklisten`, `/sockaccept`, `/sockmark`, `/sockrename`,
+  `/sockpause`/`/sockresume`
+- ✅ Identifiers: `$sock(name/wild,N).ip/.port/.status/.mark/.sq/.rq/.sent/.rcvd`,
+  `$sockname`, `$sockbr`, `$sockerr`
+- ✅ Events: `on *:SOCKOPEN/SOCKREAD/SOCKWRITE/SOCKLISTEN/SOCKCLOSE:name:` — dispatched from
+  the socket manager into the engine keyed on the socket name (mirrors the raw/line wiring)
+- 🔶 `/sockread` line mode done; binary `&bvar` mode waits on C3
 
-**Where:** new `src/main/msl/sockets.js` on Node `net`/`tls`; per-engine name→socket map;
-buffered line reader; the dispatch bridge mirrors the numeric-line handler in `main.js`.
-**Security:** arbitrary outbound + *listening* sockets is a real surface — gate behind an
-explicit **“allow script sockets” setting (off by default)**, reuse the link-preview
-SSRF host-classifier to block private ranges by default, and require separate opt-in for
-`/socklisten`. **Test:** loopback echo-server driving the full open→write→read→close event
-chain. **Effort:** ~3–5 days.
+**Landed in:** new `src/main/msl/sockets.js` (Node `net`/`tls`, per-engine name→socket map,
+buffered line reader); engine owns a `SocketManager`; parser learned SOCK\* events; dispatch
+matches the name field against the socket name. **Security:** `socketConnectAllowed()` in
+`main.js` blocks loopback/private/link-local by default (reuses the link-preview SSRF
+classifier); `allowLocalSockets: true` in settings lifts it. The policy is a host hook, so the
+engine stays permissive/testable. **Tests:** `test/sockets-test.js` — 13 async checks over
+loopback (client open→write→read→close, listen/accept round-trip, blocked-by-policy). Suite
+now 171 (158 engine + 13 socket). Functional coverage **18.2 % → 19.7 %** (many socket bots
+also use `$bvar`, so C3 unlocks more of them).
+
+> **Gap found during C2:** jIRC only evaluates `$id`/`%var` at the *start* of a
+> whitespace-delimited token, so `foo:$bar` (no space) stays literal where mIRC would
+> interpolate it. Pre-existing, cross-cutting; tracked as a follow-up (see below).
 
 ## Phase C3 — Binary variables (`&bvars`)  *(completes C2)*
 

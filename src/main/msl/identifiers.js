@@ -193,6 +193,12 @@ const identifiers = {
   ini: (a, ctx) => ctx.engine.iniEnum(a[0], a[1], a[2]),
   // $script(N) → Nth loaded script's filename (N=0/none → count)
   script: (a, ctx) => ctx.engine.scriptName(a[0]),
+
+  // ---- custom sockets (Phase C2) ----
+  sock: (a, ctx, prop) => ctx.engine.sockets.info(a[0], a[1], prop),
+  sockname: (a, ctx) => (ctx.event && ctx.event.sockname) || '',
+  sockbr: (a, ctx) => String(ctx.engine.sockets.lastBr || 0),
+  sockerr: (a, ctx) => String(ctx.engine._lastSockErr || 0),
   // $input(...) — modal prompt not yet wired (needs renderer round-trip); resolve to empty
   input: () => '',
 

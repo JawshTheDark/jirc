@@ -26,7 +26,8 @@ const ENGINE_CMDS = new Set(['halt', 'haltdef', 'return', 'break', 'continue', '
   'hfree', 'hsave', 'hload', 'write', 'writeini', 'remove', 'mkdir', 'window', 'aline', 'iline',
   'rline', 'dline', 'cline', 'sline', 'clear', 'titlebar', 'set', 'var', 'inc', 'dec', 'unset',
   'goto', 'timer', 'server', 'ignore', 'dcc', 'rename', 'copy', 'if', 'elseif', 'else', 'while',
-  'tokenize']);
+  'tokenize', 'sockopen', 'sockwrite', 'sockread', 'sockclose', 'socklisten', 'sockaccept',
+  'sockmark', 'sockrename', 'sockpause', 'sockresume']);
 const SWALLOWED = new Set(['bline', 'renwin', 'closemsg', 'linesep', 'drawtext', 'cleartext',
   'auser', 'ruser', 'guser', 'disable', 'enable', 'notify', 'unnotify', 'ame', 'amsg', 'ignore',
   'unignore', 'filter', 'loadbuf', 'savebuf', 'flushini', 'remini', 'saveini', 'dcc', 'fsend',

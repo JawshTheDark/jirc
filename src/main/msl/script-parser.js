@@ -177,6 +177,12 @@ function parseScript(src, fileName) {
         dlgId = (parts[2] || '*').trim() || '*';
         target = '*';
         inlineCmds = parts.slice(3).join(':');
+      } else if (/^SOCK/.test(eventName)) {
+        // on *:SOCKREAD:name:{ } — the field after the event is the socket name (matchtext)
+        const parts = splitEventFields(rest);
+        matchtext = (parts[0] ?? '*') || '*';
+        target = '*';
+        inlineCmds = parts.slice(1).join(':');
       } else if (hasMatch && !ctcpMatch) {
         // rest = matchtext:target:commands  (INPUT: matchtext? actually on INPUT:*:{ })
         const parts = splitEventFields(rest);

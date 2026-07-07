@@ -427,6 +427,9 @@ function setupEngine() {
     windowUpdate: (w) => send('cwin-update', w),
     windowClose: (p) => send('cwin-close', p),
     windowActivate: (p) => send('cwin-activate', p),
+    // Phase C2 sockets: SSRF guard + a default client so socket handlers can /msg.
+    socketAllowed: (host, port, opts) => socketConnectAllowed(host, port, opts),
+    getSocketClient: () => clients.get(firstNetId()) || null,
   }, dataDir());
 
   const files = fs.readdirSync(scriptsDir()).filter((f) => f.endsWith('.mrc'));
@@ -678,6 +681,7 @@ app.whenReady().then(() => {
 app.on('window-all-closed', () => {
   const qm = getSettings().quitMsg || 'jIRC - The modern IRC client';
   for (const c of clients.values()) { clearTimeout(c.__reconnectTimer); c.disconnect(qm); }
+  try { if (engine) engine.sockets.closeAll(); } catch (_) {}
   app.quit();
 });
 
@@ -1018,6 +1022,23 @@ function previewAllowed(u) {
   if (!/^https?:$/.test(url.protocol)) return false;
   const h = url.hostname.toLowerCase().replace(/^\[|\]$/g, '');
   if (h === 'localhost' || h.endsWith('.local') || h.endsWith('.internal')) return false;
+  const m = h.match(/^(\d+)\.(\d+)\.(\d+)\.(\d+)$/);
+  if (m) {
+    const a = +m[1], b = +m[2];
+    if (a === 127 || a === 10 || a === 0 || (a === 192 && b === 168) || (a === 172 && b >= 16 && b <= 31) || (a === 169 && b === 254)) return false;
+  }
+  if (h === '::1' || h.startsWith('fe80') || h.startsWith('fc') || h.startsWith('fd')) return false;
+  return true;
+}
+
+// Phase C2 socket guard. By default a script may not open/listen on loopback,
+// private, or link-local addresses (a hostile imported script must not be able
+// to probe your LAN). Set `allowLocalSockets: true` in settings.json to lift it.
+function socketConnectAllowed(host, port, opts) {
+  if (getSettings().allowLocalSockets) return true;
+  const h = String(host || '').toLowerCase().replace(/^\[|\]$/g, '');
+  if (opts && opts.listen) return true; // binding a local listener is fine; inbound is separate
+  if (!h || h === 'localhost' || h.endsWith('.local') || h.endsWith('.internal')) return false;
   const m = h.match(/^(\d+)\.(\d+)\.(\d+)\.(\d+)$/);
   if (m) {
     const a = +m[1], b = +m[2];

@@ -84,10 +84,11 @@ A starter script (`welcome.mrc`) is created on first launch with a `/slap` alias
 - **Hash tables**: `/hmake /hadd /hdel /hfree /hload /hsave`, `$hget` (item / Nth / count), `$hfind`
 - **File I/O**: `/write` (append, `-c`, `-lN`, `-dlN`), `$read` (line / `w` / `s`), `$lines`, `/writeini` + `$readini`, `/mkdir /remove`, `$isfile $exists` — files resolve under `jirc-data/`
 
+- **Custom sockets**: `/sockopen [-e] name host port`, `/sockwrite [-n]`, `/sockread` (line mode), `/sockclose`, `/socklisten`, `/sockaccept`, `/sockmark`, `/sockrename`, `/sockpause`; `$sock(name/wild,N).ip/.port/.status/.mark/.sq/.rq`, `$sockname`, `$sockbr`, `$sockerr`; `on *:SOCKOPEN/SOCKREAD/SOCKWRITE/SOCKLISTEN/SOCKCLOSE:name:` events. TLS via `-e`. **SSRF-guarded**: scripts can't open/connect to loopback/private/link-local hosts unless you set `allowLocalSockets: true` in settings. Binary `&bvar` read/write lands with the next phase
 - **DCC**: file transfers via the Transfers window (toolbar ⬇ icon) — nick-menu "Send File…" or `/dcc send <nick>`; incoming offers show progress with accept/cancel
 - **IRCv3 / ISUPPORT**: SASL, `server-time` (correct timestamps on bouncer history), `multi-prefix`, `away-notify` (away users dimmed in the nicklist), `account-notify`, `chghost`, `message-tags`, `batch`; PREFIX/CHANTYPES/CHANMODES drive mode and channel handling
 
-**Not yet** (the honest list): custom sockets (`/sockopen`), DCC CHAT + resume, binary `&bvars`, echo-message. Timer commands evaluate identifiers at fire time, not at creation. `/echo` colour codes are accepted but not rendered.
+**Not yet** (the honest list): DCC CHAT + resume, binary `&bvars` (so `/sockread &bin` and `/bset`), picture windows + `/draw*`, native DLLs (`$dll`), echo-message. Timer commands evaluate identifiers at fire time, not at creation. `/echo` colour codes are accepted but not rendered.
 
 ## Layout
 

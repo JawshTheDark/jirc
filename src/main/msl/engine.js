@@ -3,6 +3,7 @@ const fs = require('fs');
 const path = require('path');
 const { parseScript, parseBlock } = require('./script-parser');
 const { identifiers } = require('./identifiers');
+const { SocketManager } = require('./sockets');
 
 const SIG_NONE = null;
 
@@ -44,6 +45,7 @@ class MslEngine {
     this.regexMatches = new Map(); // name -> matches[]
     this.hashTables = new Map();   // lowername -> { name, data: Map(item -> value) }
     this.customWindows = new Map(); // lowername -> { name, title, lines:[], selected:Set, x,y,w,h, listbox, hidden }
+    this.sockets = new SocketManager(this); // Phase C2 custom sockets
     this._saveTimer = null;
     this._loadVars();
   }
@@ -1014,6 +1016,7 @@ class MslEngine {
     if (['set', 'var', 'inc', 'dec', 'unset'].includes(firstWord)) {
       return this._varCommand(firstWord, line, ctx);
     }
+    if (firstWord === 'sockread') return this._sockReadCommand(line, ctx);
     if (firstWord.startsWith('timer')) return this._timerCommand(line, ctx);
     if (firstWord === 'goto') { 
       const lbl = line.split(' ')[1] || '';
@@ -1050,6 +1053,32 @@ class MslEngine {
         ctx.paramsText = parts.join(' ');
         return SIG_NONE;
       }
+
+      // ---- Phase C2: custom sockets ----
+      case 'sockopen': {
+        // /sockopen [-e] name host port
+        let ssl = false; let i = 0;
+        if ((toks[0] || '').toLowerCase() === '-e') { ssl = true; i = 1; }
+        this.sockets.open(toks[i], toks[i + 1], toks[i + 2], ssl);
+        return SIG_NONE;
+      }
+      case 'sockwrite': {
+        // /sockwrite [-n] name text   (-n appends CRLF)
+        let crlf = false; let i = 0;
+        if ((toks[0] || '').toLowerCase() === '-n') { crlf = true; i = 1; }
+        this.sockets.write(toks[i], toks.slice(i + 1).join(' '), crlf);
+        return SIG_NONE;
+      }
+      case 'sockclose': {
+        for (const e of this.sockets._match(toks[0] || '')) this.sockets.close(e.name);
+        return SIG_NONE;
+      }
+      case 'socklisten': this.sockets.listen(toks[0], toks[1]); return SIG_NONE;
+      case 'sockaccept': this.sockets.accept(toks[0]); return SIG_NONE;
+      case 'sockmark': this.sockets.mark(toks[0], toks.slice(1).join(' ')); return SIG_NONE;
+      case 'sockrename': this.sockets.rename(toks[0], toks[1]); return SIG_NONE;
+      case 'sockpause': this.sockets.pause(toks[0]); return SIG_NONE;
+      case 'sockresume': this.sockets.resume(toks[0]); return SIG_NONE;
 
       case 'echo': {
         const { target, text } = parseEcho(toks, ctx);
@@ -1514,6 +1543,29 @@ class MslEngine {
     return ctx.returnValue;
   }
 
+  /**
+   * /sockread [-f] [numbytes] %var — line mode: read the next buffered line into %var.
+   * The socket name comes from the current event ($sockname); sets $sockbr.
+   */
+  _sockReadCommand(line, ctx) {
+    const toks = line.split(/\s+/).slice(1); // drop "sockread"
+    let force = false, i = 0;
+    while (toks[i] && toks[i][0] === '-') { if (/f/i.test(toks[i])) force = true; i++; }
+    if (toks[i] && /^\d+$/.test(toks[i])) i++; // ignore explicit byte count in line mode
+    const varName = toks[i];
+    const sockName = (ctx.event && ctx.event.sockname) || '';
+    const value = this.sockets.readLine(sockName, force);
+    if (varName && varName[0] === '%') this.setVar(varName, value, ctx);
+    return SIG_NONE;
+  }
+
+  /** Fire a SOCK* event to matching `on *:SOCKREAD:name:` handlers. */
+  dispatchSocket(event, sockname, extra) {
+    const client = (this.host.getSocketClient && this.host.getSocketClient()) || null;
+    this._lastSockErr = (extra && extra.sockerr) || 0;
+    return this.dispatch(event, client, { sockname, ...(extra || {}) }, null);
+  }
+
   /** Run a typed /command or alias from user input. Returns true if handled. */
   runCommand(client, activeTarget, line) {
     line = line.replace(/^\//, '');
@@ -1540,7 +1592,8 @@ class MslEngine {
         }
         if (!this._targetMatches(h.target, data, eventName)) continue;
         if (h.matchtext !== null && h.matchtext !== undefined) {
-          const subject = data.text ?? '';
+          // SOCK* events match their name field against the socket name, not text
+          const subject = eventName.startsWith('SOCK') ? (data.sockname ?? '') : (data.text ?? '');
           const matchResult = matchtextMatches(h.matchtext, subject, h.isRegex);
           if (!matchResult.matched) continue;
           if (h.isRegex && matchResult.matches) {
