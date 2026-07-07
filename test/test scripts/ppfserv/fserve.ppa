@@ -1,0 +1,27 @@
+[addon]
+name=Hawkee / JeremyX File Server
+Author=Hawkee and JeremyX
+version=1.5
+email=jer@telcomplus.net
+code=HJFileServer
+id=HJFS
+ppver=3.20
+vars=%fs.*
+config=fsconfig
+help=fshelp
+[files]
+1=fserv.mrc
+2=fserv2.mrc
+[notes]
+1=This add-on is an actual fserve.
+2=This is a P&P version of Hawkee's File Server with some 
+3=additions made by me, including allowing the file server to take over leeching,
+4=a lag delay in custom mode, and more.  (I got permission from Hawkee before I touched the script.)
+5=-
+6=Update Info:  The descriptions and downloads have been changed.
+7=Backup download.ini before recompiling the top downloads list.
+8=Descriptions and downloads will automatically convert when their list is recompiled.
+9=-
+10=Please read the documentation that accompanies this script.  You can open it by typing /fshelp after
+11=the script is loaded.
+12=(This add-on isn't compatible with Zenth's File Server Helper add-on, as far as I know of.)

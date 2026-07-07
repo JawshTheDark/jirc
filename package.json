@@ -1,0 +1,31 @@
+{
+  "name": "jirc",
+  "version": "0.1.0",
+  "description": "A mIRC-style IRC client with a real mSL scripting engine",
+  "main": "src/main/main.js",
+  "scripts": {
+    "start": "electron .",
+    "test": "node test/run-tests.js && node test/verify-dialog-dom.js",
+    "compat": "node \"test/compat-scripts.js\"",
+    "install-desktop": "sh build/install-linux.sh",
+    "uninstall-desktop": "sh build/uninstall-linux.sh"
+  },
+  "author": "Jawsh",
+  "license": "MIT",
+  "build": {
+    "appId": "so.irc.jirc",
+    "productName": "jIRC",
+    "linux": { "icon": "build/icons", "category": "Network" },
+    "win": { "icon": "build/icon.ico" },
+    "mac": { "icon": "build/icon.png" }
+  },
+  "devDependencies": {
+    "electron": "^31.0.0"
+  },
+  "allowScripts": {
+    "electron@31.7.7": true
+  },
+  "dependencies": {
+    "jsdom": "^29.1.1"
+  }
+}

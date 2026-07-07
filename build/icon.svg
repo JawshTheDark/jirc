@@ -1,0 +1,59 @@
+<svg width="512" height="512" viewBox="0 0 512 512" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#1b212c"/>
+      <stop offset="1" stop-color="#0d1117"/>
+    </linearGradient>
+    <linearGradient id="amber" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#f2c661"/>
+      <stop offset="1" stop-color="#e8b14e"/>
+    </linearGradient>
+    <filter id="soft" x="-25%" y="-25%" width="150%" height="150%">
+      <feDropShadow dx="0" dy="8" stdDeviation="12" flood-color="#000" flood-opacity="0.35"/>
+    </filter>
+  </defs>
+
+  <!-- rounded tile background -->
+  <rect x="16" y="16" width="480" height="480" rx="112" fill="url(#bg)"/>
+  <rect x="16.5" y="16.5" width="479" height="479" rx="111.5" fill="none" stroke="#2a3446" stroke-width="3"/>
+
+  <!-- amber speech bubble -->
+  <g filter="url(#soft)">
+    <path d="M148 116
+             h216
+             a76 76 0 0 1 76 76
+             v122
+             a76 76 0 0 1 -76 76
+             h-118
+             l-78 66
+             v-66
+             h-20
+             a76 76 0 0 1 -76 -76
+             v-122
+             a76 76 0 0 1 76 -76 z"
+          fill="url(#amber)"/>
+  </g>
+
+  <!-- chat lines motif (left), cut into the bubble -->
+  <g fill="#12161d" opacity="0.5">
+    <rect x="132" y="196" width="86" height="20" rx="10"/>
+    <rect x="132" y="246" width="120" height="20" rx="10"/>
+    <rect x="132" y="296" width="70" height="20" rx="10"/>
+  </g>
+
+  <!-- brand "j" (right), bold and centered in its column -->
+  <circle cx="332" cy="176" r="27" fill="#12161d"/>
+  <path d="M305 224
+           h54
+           v130
+           a62 62 0 0 1 -62 62
+           h-6
+           a62 62 0 0 1 -62 -62
+           v-4
+           h50
+           v4
+           a12 12 0 0 0 12 12
+           h6
+           a12 12 0 0 0 12 -12 z"
+        fill="#12161d"/>
+</svg>

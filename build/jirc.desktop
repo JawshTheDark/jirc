@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=jIRC
+GenericName=IRC Client
+Comment=mIRC-style IRC client with a real mSL scripting engine
+Exec=__EXEC__
+Icon=jirc
+Terminal=false
+Categories=Network;IRCClient;Chat;
+Keywords=irc;chat;mirc;msl;bouncer;
+StartupNotify=true
+StartupWMClass=jIRC

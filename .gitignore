@@ -1,0 +1,26 @@
+# dependencies (Electron binary is ~250 MB; installed via `npm install`)
+node_modules/
+
+# local app data (lives in ~/.config/jirc normally, never in the repo)
+jirc-data/
+
+# OS / editor cruft
+.DS_Store
+*.swp
+*~
+
+# logs & scratch
+*.log
+/tmp/
+
+# packaged builds
+dist/
+out/
+
+# third-party test fixtures — binary archive
+test/test scripts/*.zip
+
+# scratch / debug leftovers
+test-debug.js
+test-menu.js
+test/test-scripts.mrc
