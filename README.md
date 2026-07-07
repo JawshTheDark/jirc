@@ -2,6 +2,15 @@
 
 A mIRC-style IRC client for Linux with a real **mSL (mIRC Scripting Language) interpreter**. Built with Electron — no runtime dependencies beyond Electron itself.
 
+![jIRC main window](docs/screenshots/main.png)
+
+<p align="center">
+  <img src="docs/screenshots/channel-central.png" width="49%" alt="Channel Central — modes, key/limit, ban and mute lists" />
+  <img src="docs/screenshots/connect.png" width="49%" alt="Network manager with bouncer support" />
+</p>
+
+<sub>Channel Central (modes / bans / mutes) · the mIRC-style network manager with bouncer login</sub>
+
 ## Run it
 
 ```bash
